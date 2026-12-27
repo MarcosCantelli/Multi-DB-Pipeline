@@ -1,3 +1,8 @@
+import pytest
+
+# Cada validação instala só o driver da sua engine.
+pytest.importorskip("mssql_python")
+
 from multidb.adapters.mssqlserver import escape_value, split_batches
 
 

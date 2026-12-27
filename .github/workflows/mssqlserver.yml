@@ -24,6 +24,7 @@ jobs:
     env:
       MSSQL_HOST: 127.0.0.1
       MSSQL_USER: sa
+      MSSQL_DATABASE: multidb_validacao
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -45,7 +46,7 @@ jobs:
           docker run -d -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD -p 127.0.0.1:1433:1433 \
             mcr.microsoft.com/mssql/server:2022-latest
       - name: Aplicar, desfazer e reaplicar todas as migrations
-        run: python scripts/roundtrip.py
+        run: python scripts/roundtrip.py mssqlserver
 
   deploy:
     name: Deploy

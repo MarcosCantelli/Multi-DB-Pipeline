@@ -1,0 +1,79 @@
+name: PostgreSQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "up: aplica as pendentes. status: só consulta. down: desfaz a última."
+        type: choice
+        options: [status, up, down]
+        default: status
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Testes e rollback
+    # Sempre num runner do GitHub: código de Pull Request não entra na rede local.
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: multidb_validacao
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: pip install -e '.[dev,postgresql]'
+      - name: Testes unitários
+        run: pytest -q
+      - name: Subir PostgreSQL descartável
+        run: |
+          # Senha aleatória, válida só durante este job.
+          export POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "PGPASSWORD=$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d -e POSTGRES_PASSWORD -e POSTGRES_DB="$PGDATABASE" \
+            -p 127.0.0.1:5432:5432 postgres:18-alpine
+      - name: Aplicar, desfazer e reaplicar todas as migrations
+        run: python scripts/roundtrip.py postgresql
+
+  deploy:
+    name: Deploy
+    needs: validar
+    # Só a partir da main: manual sempre; no merge, apenas se a variável do
+    # repositório DEPLOY_ON_MERGE for "true" (para quem não usa o Jenkins).
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && vars.DEPLOY_ON_MERGE == 'true'))
+    runs-on: [self-hosted, linux]
+    # O environment guarda os segredos e exige aprovação antes de o job começar.
+    environment: database
+    concurrency: database
+    env:
+      # No merge não há formulário: a ação é "up".
+      ACTION: ${{ inputs.action || 'up' }}
+      PGHOST: ${{ secrets.PGHOST }}
+      PGDATABASE: ${{ secrets.PGDATABASE }}
+      PGUSER: ${{ secrets.PGUSER }}
+      PGPASSWORD: ${{ secrets.PGPASSWORD }}
+      APPLIED_BY: ${{ github.actor }} (actions #${{ github.run_number }})
+    steps:
+      - uses: actions/checkout@v6
+      - name: Instalar dependências
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet -e '.[postgresql]'
+      - name: Situação do banco
+        run: .venv/bin/multidb status postgresql
+      - name: Executar
+        if: env.ACTION != 'status'
+        run: .venv/bin/multidb "$ACTION" postgresql

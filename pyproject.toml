@@ -13,6 +13,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest"]
 mssqlserver = ["mssql-python"]
+postgresql = ["psycopg[binary]"]
 
 [project.scripts]
 multidb = "multidb.cli:main"

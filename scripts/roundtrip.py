@@ -1,7 +1,8 @@
 """Prova as migrations num banco DESCARTÁVEL: aplica tudo, desfaz tudo e aplica de novo.
 
-Usado na validação do GitHub Actions. Nunca aponte para um banco com dados:
-todos os rollbacks são executados. Por isso o host precisa ser local.
+Uso: python scripts/roundtrip.py <engine>. É o que a validação do GitHub Actions
+roda. Nunca aponte para um banco com dados: todos os rollbacks são executados.
+Por isso o host precisa ser local.
 """
 
 import os
@@ -10,41 +11,54 @@ import time
 from pathlib import Path
 
 from multidb import runner
-from multidb.adapters.mssqlserver import MssqlServerAdapter
+from multidb.cli import ADAPTERS
 from multidb.core import discover_migrations
 
-DATABASE = "multidb_validacao"
+HOST_VARIABLES = {"mssqlserver": "MSSQL_HOST", "postgresql": "PGHOST"}
 
 
-def create_database() -> None:
-    """Espera o SQL Server subir e cria o banco da validação."""
-    os.environ["MSSQL_DATABASE"] = "master"
+def wait_for(connect) -> None:
+    """O contêiner leva alguns segundos para aceitar conexões."""
     for attempt in range(30):
         try:
-            with MssqlServerAdapter.from_env() as adapter:
-                adapter.connection.autocommit = True  # CREATE DATABASE não aceita transação
-                adapter.connection.cursor().execute(f"CREATE DATABASE {DATABASE}")
-            return
+            return connect()
         except Exception:
             if attempt == 29:
                 raise
             time.sleep(3)
 
 
-def main() -> None:
-    if os.environ.get("MSSQL_HOST") not in ("127.0.0.1", "localhost"):
-        sys.exit("ERRO: o roundtrip só roda contra um SQL Server local e descartável")
+def create_mssqlserver_database() -> None:
+    # No PostgreSQL o contêiner já cria o banco; o SQL Server não.
+    database = os.environ["MSSQL_DATABASE"]
+    os.environ["MSSQL_DATABASE"] = "master"
 
-    migrations = discover_migrations(Path("databases/mssqlserver/migrations"))
-    create_database()
-    os.environ["MSSQL_DATABASE"] = DATABASE
+    def create() -> None:
+        with ADAPTERS["mssqlserver"]() as adapter:
+            adapter.connection.autocommit = True  # CREATE DATABASE não aceita transação
+            adapter.connection.cursor().execute(f"CREATE DATABASE [{database}]")
 
-    with MssqlServerAdapter.from_env() as adapter:
+    wait_for(create)
+    os.environ["MSSQL_DATABASE"] = database
+
+
+def main(engine: str) -> None:
+    if os.environ.get(HOST_VARIABLES[engine]) not in ("127.0.0.1", "localhost"):
+        sys.exit("ERRO: o roundtrip só roda contra um banco local e descartável")
+
+    migrations = discover_migrations(Path("databases") / engine / "migrations")
+    if engine == "mssqlserver":
+        create_mssqlserver_database()
+    else:
+        wait_for(lambda: ADAPTERS[engine]().__enter__().close())
+
+    with ADAPTERS[engine]() as adapter:
         runner.up(adapter, migrations, "validacao")
         while runner.down(adapter, migrations) is not None:
             pass
         runner.up(adapter, migrations, "validacao")
+    print(f"OK: {len(migrations)} migration(s) validada(s).")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])
