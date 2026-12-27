@@ -24,7 +24,13 @@ def _postgresql() -> Adapter:
     return PostgresqlAdapter.from_env()
 
 
-ADAPTERS = {"mssqlserver": _mssqlserver, "postgresql": _postgresql}
+def _databricks() -> Adapter:
+    from multidb.adapters.databricks import DatabricksAdapter
+
+    return DatabricksAdapter.from_env()
+
+
+ADAPTERS = {"databricks": _databricks, "mssqlserver": _mssqlserver, "postgresql": _postgresql}
 
 
 def main(argv: list[str] | None = None) -> int:
