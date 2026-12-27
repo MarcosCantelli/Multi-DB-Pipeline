@@ -38,11 +38,14 @@ def runMultidb(String command) {
                                          usernameVariable: config.login.user,
                                          passwordVariable: config.login.password)
         }
-        // O catálogo não é segredo: vem do parâmetro (só o Databricks lê).
-        withEnv(["DATABRICKS_CATALOG=${params.DATABRICKS_CATALOG ?: 'pr_pipeline'}"]) {
-            withCredentials(bindings) {
-                echo "== ${engine}: ${command}"
-                sh ".venv/bin/multidb ${command} ${engine}"
+        // Um banco fora do ar marca o build como falho, mas não impede os outros.
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE', message: "${engine}: ${command} falhou") {
+            // O catálogo não é segredo: vem do parâmetro (só o Databricks lê).
+            withEnv(["DATABRICKS_CATALOG=${params.DATABRICKS_CATALOG ?: 'pr_pipeline'}"]) {
+                withCredentials(bindings) {
+                    echo "== ${engine}: ${command}"
+                    sh ".venv/bin/multidb ${command} ${engine}"
+                }
             }
         }
     }
