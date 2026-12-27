@@ -18,7 +18,13 @@ def _mssqlserver() -> Adapter:
     return MssqlServerAdapter.from_env()
 
 
-ADAPTERS = {"mssqlserver": _mssqlserver}
+def _postgresql() -> Adapter:
+    from multidb.adapters.postgresql import PostgresqlAdapter
+
+    return PostgresqlAdapter.from_env()
+
+
+ADAPTERS = {"mssqlserver": _mssqlserver, "postgresql": _postgresql}
 
 
 def main(argv: list[str] | None = None) -> int:

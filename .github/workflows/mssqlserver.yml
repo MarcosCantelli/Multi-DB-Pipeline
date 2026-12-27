@@ -1,0 +1,82 @@
+name: SQL Server
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "up: aplica as pendentes. status: só consulta. down: desfaz a última."
+        type: choice
+        options: [status, up, down]
+        default: status
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Testes e rollback
+    # Sempre num runner do GitHub: código de Pull Request não entra na rede local.
+    runs-on: ubuntu-latest
+    env:
+      MSSQL_HOST: 127.0.0.1
+      MSSQL_USER: sa
+      MSSQL_DATABASE: multidb_validacao
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libltdl7 libkrb5-3 libgssapi-krb5-2
+          pip install -e '.[dev,mssqlserver]'
+      - name: Testes unitários
+        run: pytest -q
+      - name: Subir SQL Server descartável
+        run: |
+          # Senha aleatória, válida só durante este job.
+          export MSSQL_SA_PASSWORD="Aa1!$(openssl rand -hex 16)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          echo "MSSQL_PASSWORD=$MSSQL_SA_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD -p 127.0.0.1:1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+      - name: Aplicar, desfazer e reaplicar todas as migrations
+        run: python scripts/roundtrip.py mssqlserver
+
+  deploy:
+    name: Deploy
+    needs: validar
+    # Só a partir da main: manual sempre; no merge, apenas se a variável do
+    # repositório DEPLOY_ON_MERGE for "true" (para quem não usa o Jenkins).
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && vars.DEPLOY_ON_MERGE == 'true'))
+    runs-on: [self-hosted, linux]
+    # O environment guarda os segredos e exige aprovação antes de o job começar.
+    environment: database
+    concurrency: database
+    env:
+      # No merge não há formulário: a ação é "up".
+      ACTION: ${{ inputs.action || 'up' }}
+      MSSQL_HOST: ${{ secrets.MSSQL_HOST }}
+      MSSQL_DATABASE: ${{ secrets.MSSQL_DATABASE }}
+      MSSQL_USER: ${{ secrets.MSSQL_USER }}
+      MSSQL_PASSWORD: ${{ secrets.MSSQL_PASSWORD }}
+      APPLIED_BY: ${{ github.actor }} (actions #${{ github.run_number }})
+    steps:
+      - uses: actions/checkout@v6
+      - name: Instalar dependências
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet -e '.[mssqlserver]'
+      - name: Situação do banco
+        run: .venv/bin/multidb status mssqlserver
+      - name: Executar
+        if: env.ACTION != 'status'
+        run: .venv/bin/multidb "$ACTION" mssqlserver

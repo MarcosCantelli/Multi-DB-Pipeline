@@ -43,27 +43,58 @@ Os runners hospedados pelo GitHub rodam na nuvem e não alcançam IPs da rede lo
 | Branch | Função |
 |---|---|
 | `main` | Única branch que **executa** a esteira de deploy |
-| `mssqlserver`, `postgree`, `mysql`, `supabase`, `databricks` | Branches de desenvolvimento de cada engine — nada é executado nelas; entram na `main` via Pull Request |
+| `mssqlserver`, `postgresql`, `mysql`, `supabase`, `databricks` | Branches de desenvolvimento de cada engine — nada é executado nelas; entram na `main` via Pull Request |
 
 ## Ambiente e aprovação
 
 Como é um projeto de portfólio, há **um único ambiente**, com um banco por engine. O merge na `main` dispara a esteira, que mostra o que está pendente e **só aplica depois de aprovação manual**. O rollback (`down`) é disparado à mão e também exige aprovação.
 
+## Rollback
+
+**Cada execução do pipeline com `ACTION = down` desfaz uma única migration: a última aplicada. Não é possível escolher qual versão desfazer.**
+
+Para voltar mais de uma versão, execute o `down` uma vez para cada uma. Com V1 a V4 aplicadas, chegar até a V2 leva duas execuções: a primeira desfaz a V4 e a segunda, a V3. A versão que será desfeita aparece no estágio "Situação do banco" (`Última aplicada`), antes da aprovação.
+
+A ordem é fixa porque cada migration pode depender das anteriores. O rollback executa o `down.sql` correspondente, que desfaz o que ele descreve, mas não recupera dados apagados.
+
 ## Esteiras
 
-- **GitHub Actions** — esteira principal: validação do código SQL e deploy nos bancos.
-- **Jenkins** — esteira alternativa, com a mesma regra de aprovação e análise de segurança:
+São duas opções equivalentes para o deploy. **Escolha uma** para aplicar no merge; as duas exigem aprovação e usam o mesmo runner de migrations.
+
+- **GitHub Actions** — para quem não quer manter um servidor de CI. Valida as migrations e faz o deploy.
+- **Jenkins** — para quem já tem Jenkins (é a que uso). Análise de segurança planejada:
   - **Trivy** — vulnerabilidades e segredos expostos no repositório e nas imagens;
   - **SonarQube** — qualidade e análise estática do código;
   - **OWASP ZAP** — teste dinâmico de segurança.
 
+### GitHub Actions
+
+Há um workflow por engine ([mssqlserver.yml](.github/workflows/mssqlserver.yml) e [postgresql.yml](.github/workflows/postgresql.yml)), cada um com dois jobs:
+
+- **Testes e rollback** — em todo Pull Request e merge na `main`: roda os testes e, num SQL Server descartável, aplica todas as migrations, desfaz todas e aplica de novo.
+- **Deploy** — no self-hosted runner, a partir da `main` e após aprovação. É manual (*Run workflow*) por padrão. Para aplicar também no merge, crie em *Settings → Secrets and variables → Actions → Variables* a variável `DEPLOY_ON_MERGE` com o valor `true`. Deixe desligada se o Jenkins já faz esse deploy, para as duas esteiras não disputarem o mesmo banco.
+
+Configuração no GitHub:
+
+1. Em *Settings → Environments*, crie o environment `database`, com *Required reviewers*, *Deployment branches* limitado à `main` e os segredos `MSSQL_HOST`, `MSSQL_DATABASE`, `MSSQL_USER` e `MSSQL_PASSWORD` (para o PostgreSQL: `PGHOST`, `PGDATABASE`, `PGUSER` e `PGPASSWORD`).
+2. Em *Settings → Actions → General*, exija aprovação para workflows de **todos os colaboradores externos**. Sem isso, um Pull Request de fork pode alterar o workflow para rodar no seu self-hosted runner.
+3. Em *Settings → Actions → Runners*, instale o self-hosted runner numa máquina da rede local, com Python 3.12, `venv` e as bibliotecas do driver (`libltdl7`, `libkrb5-3`, `libgssapi-krb5-2`).
+
+### Jenkins
+
+O [Jenkinsfile](Jenkinsfile) aplica no merge na `main`, após aprovação. `status` e `down` são disparados em *Build with Parameters*.
+
+1. No agente, instale Python 3.12 ou mais novo, `venv` e as bibliotecas do driver (`libltdl7`, `libkrb5-3`, `libgssapi-krb5-2`).
+2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`. No merge, o job roda em todas as engines.
+3. Crie um job *Multibranch Pipeline* apontando para o repositório, com filtro para a branch `main` e **sem** descoberta de Pull Requests de forks.
+
 ## Rodando localmente
 
-Requer Python 3.12 ou mais novo. Por enquanto há o adaptador do SQL Server.
+Requer Python 3.12 ou mais novo. Há adaptadores para SQL Server e PostgreSQL.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e '.[dev,mssqlserver]'
+pip install -e '.[dev,mssqlserver,postgresql]'
 
 export MSSQL_HOST=... MSSQL_DATABASE=... MSSQL_USER=...
 read -rs MSSQL_PASSWORD && export MSSQL_PASSWORD
@@ -74,13 +105,15 @@ multidb down mssqlserver     # desfaz a última
 pytest
 ```
 
+No PostgreSQL os comandos são os mesmos (`multidb status postgresql`), com as variáveis padrão `PGHOST`, `PGDATABASE`, `PGUSER` e `PGPASSWORD`. O usuário precisa ser dono do banco (ou ter `CREATE` no schema `public`).
+
 Cada migration é uma pasta `databases/<engine>/migrations/V<n>__<descricao>/` com `up.sql` e `down.sql`. Depois de aplicada ela não pode ser editada: a correção é uma nova versão.
 
 ## Roadmap
 
 - [x] Runner de migrations próprio (controle de versão e checksum)
 - [ ] Adaptadores: SQL Server, PostgreSQL, MySQL, Supabase, Databricks
-- [ ] Workflows do GitHub Actions (lint + deploy)
+- [x] Workflow do GitHub Actions do SQL Server (validação + deploy)
 - [ ] Jenkinsfile com Trivy, SonarQube e OWASP ZAP
 
 ## Escopo e adaptação
