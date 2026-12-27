@@ -12,6 +12,10 @@ on:
         type: choice
         options: [status, up, down]
         default: status
+      catalog:
+        description: "Catálogo padrão e do histórico (a query pode usar outros)."
+        type: string
+        default: pr_pipeline
 
 permissions:
   contents: read
@@ -54,7 +58,8 @@ jobs:
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_HTTP_PATH: ${{ secrets.DATABRICKS_HTTP_PATH }}
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-      DATABRICKS_CATALOG: ${{ secrets.DATABRICKS_CATALOG }}
+      # Não é segredo: campo do formulário; no merge, a variável do repositório.
+      DATABRICKS_CATALOG: ${{ inputs.catalog || vars.DATABRICKS_CATALOG || 'pr_pipeline' }}
       APPLIED_BY: ${{ github.actor }} (actions #${{ github.run_number }})
     steps:
       - uses: actions/checkout@v6

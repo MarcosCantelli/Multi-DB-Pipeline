@@ -44,6 +44,7 @@ class DatabricksAdapter(Adapter):
         self.token = token
         self.catalog = catalog
         quoted = catalog.replace("`", "``")
+        self.use_catalog = f"USE CATALOG `{quoted}`"
         self.control_table = f"`{quoted}`.`default`.schema_migrations"
         self.connection = None
 
@@ -59,8 +60,9 @@ class DatabricksAdapter(Adapter):
     def connect(self) -> None:
         from databricks import sql
 
-        # Com o catálogo na conexão, o script usa só schema.tabela e o mesmo
-        # arquivo serve para qualquer catálogo.
+        # O catálogo da conexão vale para "schema.tabela" e guarda o histórico.
+        # A query pode usar outros, com USE CATALOG ou catalogo.schema.tabela.
+        print(f"Catálogo padrão: {self.catalog}", flush=True)
         self.connection = sql.connect(
             server_hostname=self.host,
             http_path=self.http_path,
@@ -111,7 +113,8 @@ class DatabricksAdapter(Adapter):
 
     def _run_script(self, script: str) -> None:
         statements = split_statements(script)
-        # Um "USE SCHEMA" de uma migration não pode vazar para a seguinte.
+        # Um USE CATALOG ou USE SCHEMA de uma migration não vaza para a seguinte.
+        self._execute(self.use_catalog)
         self._execute("USE SCHEMA `default`")
         for number, statement in enumerate(statements, start=1):
             try:

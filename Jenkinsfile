@@ -7,7 +7,7 @@
 //   mssql-host, mssql-database                         (Secret text)
 //   postgresql-host, postgresql-database               (Secret text)
 //   databricks-host, databricks-http-path,
-//   databricks-token, databricks-catalog               (Secret text)
+//   databricks-token                                   (Secret text)
 
 // Engine -> variáveis que o adaptador lê e a credencial de onde cada uma vem.
 def engines() {
@@ -18,8 +18,7 @@ def engines() {
                       secrets: [PGHOST: 'postgresql-host', PGDATABASE: 'postgresql-database']],
         databricks : [secrets: [DATABRICKS_HOST: 'databricks-host',
                                 DATABRICKS_HTTP_PATH: 'databricks-http-path',
-                                DATABRICKS_TOKEN: 'databricks-token',
-                                DATABRICKS_CATALOG: 'databricks-catalog']]
+                                DATABRICKS_TOKEN: 'databricks-token']]
     ]
 }
 
@@ -39,9 +38,12 @@ def runMultidb(String command) {
                                          usernameVariable: config.login.user,
                                          passwordVariable: config.login.password)
         }
-        withCredentials(bindings) {
-            echo "== ${engine}: ${command}"
-            sh ".venv/bin/multidb ${command} ${engine}"
+        // O catálogo não é segredo: vem do parâmetro (só o Databricks lê).
+        withEnv(["DATABRICKS_CATALOG=${params.DATABRICKS_CATALOG ?: 'pr_pipeline'}"]) {
+            withCredentials(bindings) {
+                echo "== ${engine}: ${command}"
+                sh ".venv/bin/multidb ${command} ${engine}"
+            }
         }
     }
 }
@@ -55,6 +57,8 @@ pipeline {
                description: 'up: aplica as pendentes. status: só consulta. down: desfaz a última.')
         choice(name: 'ENGINE', choices: ['todas', 'mssqlserver', 'postgresql', 'databricks'],
                description: 'Banco de destino. O down exige escolher um.')
+        string(name: 'DATABRICKS_CATALOG', defaultValue: 'pr_pipeline', trim: true,
+               description: 'Só Databricks: catálogo padrão e do histórico. A query pode usar outros.')
     }
     // O Jenkins está na rede interna e não recebe webhook do GitHub: ele consulta.
     triggers {

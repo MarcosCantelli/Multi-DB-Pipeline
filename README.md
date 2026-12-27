@@ -85,7 +85,7 @@ Configuração no GitHub:
 O [Jenkinsfile](Jenkinsfile) aplica no merge na `main`, após aprovação. `status` e `down` são disparados em *Build with Parameters*.
 
 1. No agente, instale Python 3.12 ou mais novo, `venv` e as bibliotecas do driver (`libltdl7`, `libkrb5-3`, `libgssapi-krb5-2`).
-2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`; para o Databricks, `databricks-host`, `databricks-http-path`, `databricks-token` e `databricks-catalog` (*Secret text*). No merge, o job roda em todas as engines.
+2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`; para o Databricks, `databricks-host`, `databricks-http-path`, `databricks-token` (*Secret text*); o catálogo é um parâmetro do job. No merge, o job roda em todas as engines.
 3. Crie um job *Multibranch Pipeline* apontando para o repositório, com filtro para a branch `main` e **sem** descoberta de Pull Requests de forks.
 
 ## Rodando localmente
@@ -110,7 +110,9 @@ No PostgreSQL os comandos são os mesmos (`multidb status postgresql`), com as v
 No Databricks (`multidb status databricks`) as variáveis são `DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_TOKEN` e `DATABRICKS_CATALOG`. Particularidades:
 
 - O token precisa do escopo `sql` com acesso **Full access**. O padrão, *Restricted query*, é só leitura e falha com `OP_NOT_SUPPORTED_READ_ONLY`.
-- A hierarquia é catálogo → schema → tabela. O catálogo vem da variável e precisa existir; nos scripts use `schema.tabela`.
+- A hierarquia é catálogo → schema → tabela. Uma migration pode usar vários catálogos, com `USE CATALOG nome;` ou `catalogo.schema.tabela`.
+- `DATABRICKS_CATALOG` **não é segredo**: é o catálogo usado quando a query não diz outro, e onde fica o histórico. No Jenkins é o parâmetro de mesmo nome (padrão `pr_pipeline`); no GitHub Actions, o campo `catalog` ou, no merge, a variável `DATABRICKS_CATALOG` do repositório. Os catálogos precisam existir.
+- Cada catálogo padrão tem o próprio histórico: o `down` deve usar o mesmo do `up`.
 - **Não há transação:** se um comando falhar, os anteriores ficam aplicados e a migration não é registrada. Prefira comandos repetíveis (`IF NOT EXISTS`, `IF EXISTS`).
 - Separe os comandos com `;`. Blocos `BEGIN ... END` não são suportados.
 - A tabela de controle fica em `<catálogo>.default.schema_migrations`.
