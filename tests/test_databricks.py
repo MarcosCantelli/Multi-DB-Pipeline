@@ -42,3 +42,18 @@ def test_failure_reports_how_far_it_got(monkeypatch):
 
     with pytest.raises(MigrationError, match="comando 2 de 3 falhou"):
         adapter._run_script("ok; erro; ok;")
+
+
+def test_each_script_starts_in_the_default_catalog(monkeypatch):
+    adapter = DatabricksAdapter("host", "path", "token", "padrao")
+    executed = []
+    monkeypatch.setattr(adapter, "_execute", lambda statement, params=None: executed.append(statement))
+
+    adapter._run_script("USE CATALOG outro; SELECT 1 FROM terceiro.s.t;")
+
+    assert executed == [
+        "USE CATALOG `padrao`",
+        "USE SCHEMA `default`",
+        "USE CATALOG outro",
+        "SELECT 1 FROM terceiro.s.t",
+    ]
