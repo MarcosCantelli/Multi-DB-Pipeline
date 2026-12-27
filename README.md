@@ -45,33 +45,42 @@ Os runners hospedados pelo GitHub rodam na nuvem e não alcançam IPs da rede lo
 | `main` | Única branch que **executa** a esteira de deploy |
 | `mssqlserver`, `postgree`, `mysql`, `supabase`, `databricks` | Branches de desenvolvimento de cada engine — nada é executado nelas; entram na `main` via Pull Request |
 
-O ambiente de destino **não** é definido por branch: o mesmo commit da `main` é promovido entre os ambientes (*build once, promote many*).
+## Ambiente e aprovação
 
-## Ambientes
-
-O projeto foi desenhado para três ambientes, cada um com regras próprias:
-
-| Ambiente | Aprovação | Backup antes do deploy |
-|---|---|---|
-| **DEV** — Desenvolvimento | Automático | Não |
-| **HO** — Homologação | Manual | Sim |
-| **PRD** — Produção | Manual | Sim |
-
-> ⚠️ **Neste repositório de portfólio existe apenas um banco real por engine.** A estrutura (GitHub Environments, credenciais e configurações por ambiente) está pronta para DEV, HO e PRD; para usar em um cenário real, basta cadastrar as credenciais e as configurações de cada ambiente.
+Como é um projeto de portfólio, há **um único ambiente**, com um banco por engine. O merge na `main` dispara a esteira, que mostra o que está pendente e **só aplica depois de aprovação manual**. O rollback (`down`) é disparado à mão e também exige aprovação.
 
 ## Esteiras
 
 - **GitHub Actions** — esteira principal: validação do código SQL e deploy nos bancos.
-- **Jenkins** — esteira alternativa, com as mesmas regras de aprovação por ambiente e análise de segurança:
+- **Jenkins** — esteira alternativa, com a mesma regra de aprovação e análise de segurança:
   - **Trivy** — vulnerabilidades e segredos expostos no repositório e nas imagens;
   - **SonarQube** — qualidade e análise estática do código;
   - **OWASP ZAP** — teste dinâmico de segurança.
 
+## Rodando localmente
+
+Requer Python 3.12 ou mais novo. Por enquanto há o adaptador do SQL Server.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev,mssqlserver]'
+
+export MSSQL_HOST=... MSSQL_DATABASE=... MSSQL_USER=...
+read -rs MSSQL_PASSWORD && export MSSQL_PASSWORD
+
+multidb status mssqlserver   # o que falta aplicar
+multidb up mssqlserver       # aplica as pendentes
+multidb down mssqlserver     # desfaz a última
+pytest
+```
+
+Cada migration é uma pasta `databases/<engine>/migrations/V<n>__<descricao>/` com `up.sql` e `down.sql`. Depois de aplicada ela não pode ser editada: a correção é uma nova versão.
+
 ## Roadmap
 
-- [ ] Runner de migrations próprio (controle de versão e checksum)
+- [x] Runner de migrations próprio (controle de versão e checksum)
 - [ ] Adaptadores: SQL Server, PostgreSQL, MySQL, Supabase, Databricks
-- [ ] Workflows do GitHub Actions (lint + deploy por ambiente)
+- [ ] Workflows do GitHub Actions (lint + deploy)
 - [ ] Jenkinsfile com Trivy, SonarQube e OWASP ZAP
 
 ## Escopo e adaptação

@@ -108,8 +108,14 @@ class MssqlServerAdapter(Adapter):
         """Executa os lotes do script e o registro de controle numa única transação."""
         cursor = self.connection.cursor()
         try:
+            # Qualquer erro em tempo de execução invalida a transação inteira.
+            cursor.execute("SET XACT_ABORT ON")
             for batch in split_batches(script):
                 cursor.execute(batch)
+                # O erro do 2º comando em diante de um lote só aparece ao avançar
+                # pelos resultados. Sem isto, uma migration quebrada é dada como aplicada.
+                while cursor.nextset():
+                    pass
             cursor.execute(control_sql, params)
             self.connection.commit()
         except Exception:

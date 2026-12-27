@@ -52,3 +52,11 @@ def test_ignores_hidden_files(tmp_path):
     migrations = discover_migrations(tmp_path)
 
     assert len(migrations) == 1
+
+
+@pytest.mark.parametrize("down", ["", "  \n", "-- depois eu faço\nGO\n", "/* nada\n ainda */"])
+def test_rollback_without_commands_raises(tmp_path, down):
+    make_migration(tmp_path, "V1__um", down=down)
+
+    with pytest.raises(MigrationError, match="down.sql não tem nenhum comando"):
+        discover_migrations(tmp_path)

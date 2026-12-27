@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MIGRATION_DIR_PATTERN = re.compile(r"^V(\d+)__(\w+)$")
+# Comentários "-- ..." e "/* ... */" e separadores GO: nada disso executa algo.
+NOT_A_COMMAND_PATTERN = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|^\s*GO\s*$", re.MULTILINE | re.IGNORECASE)
 
 
 class MigrationError(Exception):
@@ -47,6 +49,8 @@ def discover_migrations(migrations_dir: Path) -> list[Migration]:
         for path in (up_path, down_path):
             if not path.is_file():
                 raise MigrationError(f"'{entry.name}' sem o arquivo obrigatório {path.name}")
+            if not NOT_A_COMMAND_PATTERN.sub("", path.read_text(encoding="utf-8-sig")).strip():
+                raise MigrationError(f"'{entry.name}': {path.name} não tem nenhum comando SQL")
 
         migrations[version] = Migration(
             version=version,
