@@ -85,7 +85,7 @@ Configuração no GitHub:
 O [Jenkinsfile](Jenkinsfile) aplica no merge na `main`, após aprovação. `status` e `down` são disparados em *Build with Parameters*.
 
 1. No agente, instale Python 3.12 ou mais novo, `venv` e as bibliotecas do driver (`libltdl7`, `libkrb5-3`, `libgssapi-krb5-2`).
-2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`; para o Databricks, `databricks-host`, `databricks-http-path`, `databricks-token` (*Secret text*); o catálogo é um parâmetro do job. No merge, o job roda em todas as engines.
+2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`; para o Databricks, `databricks-host`, `databricks-http-path`, `databricks-token` (*Secret text*); o catálogo é um parâmetro do job. Cada banco é independente: o merge executa só as engines cujas pastas em `databases/` mudaram (parâmetro `ENGINE = automatico`). Para `status` ou `down`, escolha a engine.
 3. Crie um job *Multibranch Pipeline* apontando para o repositório, com filtro para a branch `main` e **sem** descoberta de Pull Requests de forks.
 
 ## Rodando localmente
