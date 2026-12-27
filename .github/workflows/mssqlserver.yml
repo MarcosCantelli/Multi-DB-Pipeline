@@ -1,10 +1,23 @@
 name: SQL Server
 
 on:
+  # Só roda quando muda algo deste banco (ou o núcleo comum).
   pull_request:
     branches: [main]
+    paths:
+      - databases/mssqlserver/**
+      - src/multidb/adapters/mssqlserver.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/mssqlserver.yml
   push:
     branches: [main]
+    paths:
+      - databases/mssqlserver/**
+      - src/multidb/adapters/mssqlserver.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/mssqlserver.yml
   workflow_dispatch:
     inputs:
       action:

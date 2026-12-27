@@ -1,6 +1,7 @@
-// Esteira de banco de dados, executada a partir da branch main: um merge dispara
-// o "up" em todas as engines, que só aplica depois de aprovado. "status" e "down"
-// são manuais, pelo "Build with Parameters".
+// Esteira de banco de dados, executada a partir da branch main. Cada banco é um
+// processo independente: o merge executa só as engines cujas migrations
+// (databases/<engine>/) mudaram. "status" e "down" são manuais, pelo
+// "Build with Parameters", escolhendo a engine.
 //
 // Credenciais no Jenkins (nada de IP ou senha no repositório):
 //   mssql-credentials, postgresql-credentials          (Username with password)
@@ -22,12 +23,23 @@ def engines() {
     ]
 }
 
+// Engine escolhida no formulário ou, em "automatico", as que o merge alterou.
 def selectedEngines() {
-    return params.ENGINE == 'todas' ? engines().keySet() as List : [params.ENGINE]
+    if (engines().containsKey(params.ENGINE)) {
+        return [params.ENGINE]
+    }
+    // Compara com o último commit construído, para não perder merges seguidos.
+    def previous = env.GIT_PREVIOUS_COMMIT
+    def base = (previous && previous != env.GIT_COMMIT) ? previous : 'HEAD^1'
+    def changed = sh(script: "git diff --name-only ${base} HEAD -- databases/", returnStdout: true)
+        .split('\n')
+    return (engines().keySet() as List).findAll { engine ->
+        changed.any { it.startsWith("databases/${engine}/") }
+    }
 }
 
 def runMultidb(String command) {
-    for (engine in selectedEngines()) {
+    for (engine in env.ENGINES.tokenize(',')) {
         def config = engines()[engine]
         def bindings = []
         for (secret in config.secrets) {
@@ -58,8 +70,8 @@ pipeline {
         // A primeira opção é a usada quando o build é disparado por um merge.
         choice(name: 'ACTION', choices: ['up', 'status', 'down'],
                description: 'up: aplica as pendentes. status: só consulta. down: desfaz a última.')
-        choice(name: 'ENGINE', choices: ['todas', 'mssqlserver', 'postgresql', 'databricks'],
-               description: 'Banco de destino. O down exige escolher um.')
+        choice(name: 'ENGINE', choices: ['automatico', 'mssqlserver', 'postgresql', 'databricks'],
+               description: 'automatico: os bancos que o merge alterou. O down exige escolher um.')
         string(name: 'DATABRICKS_CATALOG', defaultValue: 'pr_pipeline', trim: true,
                description: 'Só Databricks: catálogo padrão e do histórico. A query pode usar outros.')
     }
@@ -75,32 +87,44 @@ pipeline {
     }
 
     stages {
-        stage('Validar parâmetros') {
+        stage('Selecionar bancos') {
             steps {
                 script {
-                    if (params.ACTION == 'down' && params.ENGINE == 'todas') {
+                    if (params.ACTION == 'down' && !engines().containsKey(params.ENGINE)) {
                         error 'O down desfaz uma migration de um banco: escolha a ENGINE.'
                     }
+                    env.ENGINES = selectedEngines().join(',')
+                    echo env.ENGINES ? "Bancos deste build: ${env.ENGINES}" : 'Nenhuma migration alterada: nada a fazer.'
                 }
             }
         }
 
         stage('Preparar') {
+            when {
+                expression { env.ENGINES }
+            }
             steps {
+                // Instala só o driver dos bancos deste build.
                 sh '''
                     python3 -m venv .venv
-                    .venv/bin/pip install --quiet -e '.[dev,mssqlserver,postgresql,databricks]'
+                    .venv/bin/pip install --quiet -e ".[dev,$ENGINES]"
                 '''
             }
         }
 
         stage('Testes') {
+            when {
+                expression { env.ENGINES }
+            }
             steps {
                 sh '.venv/bin/pytest -q'
             }
         }
 
         stage('Situação do banco') {
+            when {
+                expression { env.ENGINES }
+            }
             steps {
                 script {
                     runMultidb('status')
@@ -111,12 +135,12 @@ pipeline {
         // Nada muda no banco sem alguém aprovar.
         stage('Aprovação') {
             when {
-                expression { params.ACTION != 'status' }
+                expression { env.ENGINES && params.ACTION != 'status' }
             }
             steps {
                 script {
                     env.APPROVER = input(
-                        message: "Executar '${params.ACTION}' em: ${params.ENGINE}?",
+                        message: "Executar '${params.ACTION}' em: ${env.ENGINES}?",
                         ok: 'Aprovar',
                         submitterParameter: 'APPROVER'
                     )
@@ -126,7 +150,7 @@ pipeline {
 
         stage('Executar') {
             when {
-                expression { params.ACTION != 'status' }
+                expression { env.ENGINES && params.ACTION != 'status' }
             }
             steps {
                 script {

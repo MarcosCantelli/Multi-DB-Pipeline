@@ -1,10 +1,23 @@
 name: PostgreSQL
 
 on:
+  # Só roda quando muda algo deste banco (ou o núcleo comum).
   pull_request:
     branches: [main]
+    paths:
+      - databases/postgresql/**
+      - src/multidb/adapters/postgresql.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/postgresql.yml
   push:
     branches: [main]
+    paths:
+      - databases/postgresql/**
+      - src/multidb/adapters/postgresql.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/postgresql.yml
   workflow_dispatch:
     inputs:
       action:

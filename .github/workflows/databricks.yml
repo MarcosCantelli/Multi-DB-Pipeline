@@ -1,10 +1,23 @@
 name: Databricks
 
 on:
+  # Só roda quando muda algo deste banco (ou o núcleo comum).
   pull_request:
     branches: [main]
+    paths:
+      - databases/databricks/**
+      - src/multidb/adapters/databricks.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/databricks.yml
   push:
     branches: [main]
+    paths:
+      - databases/databricks/**
+      - src/multidb/adapters/databricks.py
+      - src/multidb/core.py
+      - src/multidb/runner.py
+      - .github/workflows/databricks.yml
   workflow_dispatch:
     inputs:
       action:
