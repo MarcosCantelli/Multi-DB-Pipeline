@@ -69,7 +69,7 @@ São duas opções equivalentes para o deploy. **Escolha uma** para aplicar no m
 
 ### GitHub Actions
 
-Há um workflow por engine ([mssqlserver.yml](.github/workflows/mssqlserver.yml) e [postgresql.yml](.github/workflows/postgresql.yml)), cada um com dois jobs:
+Há um workflow por engine ([mssqlserver.yml](.github/workflows/mssqlserver.yml), [postgresql.yml](.github/workflows/postgresql.yml) e [databricks.yml](.github/workflows/databricks.yml)), cada um com dois jobs. No Databricks não há banco descartável, então a validação só roda testes e confere a estrutura, e o deploy usa um runner do GitHub:
 
 - **Testes e rollback** — em todo Pull Request e merge na `main`: roda os testes e, num SQL Server descartável, aplica todas as migrations, desfaz todas e aplica de novo.
 - **Deploy** — no self-hosted runner, a partir da `main` e após aprovação. É manual (*Run workflow*) por padrão. Para aplicar também no merge, crie em *Settings → Secrets and variables → Actions → Variables* a variável `DEPLOY_ON_MERGE` com o valor `true`. Deixe desligada se o Jenkins já faz esse deploy, para as duas esteiras não disputarem o mesmo banco.
@@ -85,16 +85,16 @@ Configuração no GitHub:
 O [Jenkinsfile](Jenkinsfile) aplica no merge na `main`, após aprovação. `status` e `down` são disparados em *Build with Parameters*.
 
 1. No agente, instale Python 3.12 ou mais novo, `venv` e as bibliotecas do driver (`libltdl7`, `libkrb5-3`, `libgssapi-krb5-2`).
-2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`. No merge, o job roda em todas as engines.
+2. Cadastre as credenciais `mssql-credentials` (usuário e senha), `mssql-host` e `mssql-database` (*Secret text*); para o PostgreSQL, `postgresql-credentials`, `postgresql-host` e `postgresql-database`; para o Databricks, `databricks-host`, `databricks-http-path`, `databricks-token` e `databricks-catalog` (*Secret text*). No merge, o job roda em todas as engines.
 3. Crie um job *Multibranch Pipeline* apontando para o repositório, com filtro para a branch `main` e **sem** descoberta de Pull Requests de forks.
 
 ## Rodando localmente
 
-Requer Python 3.12 ou mais novo. Há adaptadores para SQL Server e PostgreSQL.
+Requer Python 3.12 ou mais novo. Há adaptadores para SQL Server, PostgreSQL e Databricks.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e '.[dev,mssqlserver,postgresql]'
+pip install -e '.[dev,mssqlserver,postgresql,databricks]'
 
 export MSSQL_HOST=... MSSQL_DATABASE=... MSSQL_USER=...
 read -rs MSSQL_PASSWORD && export MSSQL_PASSWORD
@@ -107,13 +107,21 @@ pytest
 
 No PostgreSQL os comandos são os mesmos (`multidb status postgresql`), com as variáveis padrão `PGHOST`, `PGDATABASE`, `PGUSER` e `PGPASSWORD`. O usuário precisa ser dono do banco (ou ter `CREATE` no schema `public`).
 
+No Databricks (`multidb status databricks`) as variáveis são `DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_TOKEN` e `DATABRICKS_CATALOG`. Particularidades:
+
+- O token precisa do escopo `sql` com acesso **Full access**. O padrão, *Restricted query*, é só leitura e falha com `OP_NOT_SUPPORTED_READ_ONLY`.
+- A hierarquia é catálogo → schema → tabela. O catálogo vem da variável e precisa existir; nos scripts use `schema.tabela`.
+- **Não há transação:** se um comando falhar, os anteriores ficam aplicados e a migration não é registrada. Prefira comandos repetíveis (`IF NOT EXISTS`, `IF EXISTS`).
+- Separe os comandos com `;`. Blocos `BEGIN ... END` não são suportados.
+- A tabela de controle fica em `<catálogo>.default.schema_migrations`.
+
 Cada migration é uma pasta `databases/<engine>/migrations/V<n>__<descricao>/` com `up.sql` e `down.sql`. Depois de aplicada ela não pode ser editada: a correção é uma nova versão.
 
 ## Roadmap
 
 - [x] Runner de migrations próprio (controle de versão e checksum)
 - [ ] Adaptadores: SQL Server, PostgreSQL, MySQL, Supabase, Databricks
-- [x] Workflow do GitHub Actions do SQL Server (validação + deploy)
+- [x] Workflows do GitHub Actions (validação + deploy)
 - [ ] Jenkinsfile com Trivy, SonarQube e OWASP ZAP
 
 ## Escopo e adaptação

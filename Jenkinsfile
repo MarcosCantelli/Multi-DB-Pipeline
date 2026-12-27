@@ -2,19 +2,24 @@
 // o "up" em todas as engines, que só aplica depois de aprovado. "status" e "down"
 // são manuais, pelo "Build with Parameters".
 //
-// Credenciais no Jenkins (nada de IP ou senha no repositório), por engine
-// (<engine> = mssql ou postgresql):
-//   <engine>-credentials  (Username with password)
-//   <engine>-host         (Secret text)
-//   <engine>-database     (Secret text)
+// Credenciais no Jenkins (nada de IP ou senha no repositório):
+//   mssql-credentials, postgresql-credentials          (Username with password)
+//   mssql-host, mssql-database                         (Secret text)
+//   postgresql-host, postgresql-database               (Secret text)
+//   databricks-host, databricks-http-path,
+//   databricks-token, databricks-catalog               (Secret text)
 
-// Engine -> prefixo das credenciais e das variáveis que o adaptador lê.
+// Engine -> variáveis que o adaptador lê e a credencial de onde cada uma vem.
 def engines() {
     return [
-        mssqlserver: [id: 'mssql', host: 'MSSQL_HOST', database: 'MSSQL_DATABASE',
-                      user: 'MSSQL_USER', password: 'MSSQL_PASSWORD'],
-        postgresql : [id: 'postgresql', host: 'PGHOST', database: 'PGDATABASE',
-                      user: 'PGUSER', password: 'PGPASSWORD']
+        mssqlserver: [login: [id: 'mssql-credentials', user: 'MSSQL_USER', password: 'MSSQL_PASSWORD'],
+                      secrets: [MSSQL_HOST: 'mssql-host', MSSQL_DATABASE: 'mssql-database']],
+        postgresql : [login: [id: 'postgresql-credentials', user: 'PGUSER', password: 'PGPASSWORD'],
+                      secrets: [PGHOST: 'postgresql-host', PGDATABASE: 'postgresql-database']],
+        databricks : [secrets: [DATABRICKS_HOST: 'databricks-host',
+                                DATABRICKS_HTTP_PATH: 'databricks-http-path',
+                                DATABRICKS_TOKEN: 'databricks-token',
+                                DATABRICKS_CATALOG: 'databricks-catalog']]
     ]
 }
 
@@ -25,12 +30,16 @@ def selectedEngines() {
 def runMultidb(String command) {
     for (engine in selectedEngines()) {
         def config = engines()[engine]
-        withCredentials([
-            usernamePassword(credentialsId: "${config.id}-credentials",
-                             usernameVariable: config.user, passwordVariable: config.password),
-            string(credentialsId: "${config.id}-host", variable: config.host),
-            string(credentialsId: "${config.id}-database", variable: config.database)
-        ]) {
+        def bindings = []
+        for (secret in config.secrets) {
+            bindings << string(credentialsId: secret.value, variable: secret.key)
+        }
+        if (config.login) {
+            bindings << usernamePassword(credentialsId: config.login.id,
+                                         usernameVariable: config.login.user,
+                                         passwordVariable: config.login.password)
+        }
+        withCredentials(bindings) {
             echo "== ${engine}: ${command}"
             sh ".venv/bin/multidb ${command} ${engine}"
         }
@@ -44,7 +53,7 @@ pipeline {
         // A primeira opção é a usada quando o build é disparado por um merge.
         choice(name: 'ACTION', choices: ['up', 'status', 'down'],
                description: 'up: aplica as pendentes. status: só consulta. down: desfaz a última.')
-        choice(name: 'ENGINE', choices: ['todas', 'mssqlserver', 'postgresql'],
+        choice(name: 'ENGINE', choices: ['todas', 'mssqlserver', 'postgresql', 'databricks'],
                description: 'Banco de destino. O down exige escolher um.')
     }
     // O Jenkins está na rede interna e não recebe webhook do GitHub: ele consulta.
@@ -73,7 +82,7 @@ pipeline {
             steps {
                 sh '''
                     python3 -m venv .venv
-                    .venv/bin/pip install --quiet -e '.[dev,mssqlserver,postgresql]'
+                    .venv/bin/pip install --quiet -e '.[dev,mssqlserver,postgresql,databricks]'
                 '''
             }
         }
